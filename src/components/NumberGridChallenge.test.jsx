@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createNumberGridDraft, numberGridChallenges } from '../lib/numberGridChallenge.js'
-import { ChallengeBoard, gridLineSegments, NumberGridEditor } from './NumberGridChallenge.jsx'
+import { ChallengeBoard, gridLineSegments, NumberGridDateSelects, NumberGridEditor } from './NumberGridChallenge.jsx'
 
 describe('十拿九穩題目畫布', () => {
   it('只讓 9 個題目格可見及可點，其他 16 個畫布位置不呈現方格', () => {
@@ -30,5 +30,16 @@ describe('十拿九穩題目畫布', () => {
     expect(html).toContain('圓圈提示')
     expect(html).toContain('箭頭提示')
     expect(html).toContain('儲存題目')
+  })
+
+  it('以年、月、日分段選題，避免期數下拉選單持續變長', () => {
+    const html = renderToStaticMarkup(
+      <NumberGridDateSelects puzzles={numberGridChallenges} selectedId={numberGridChallenges.at(-1).id} onSelect={() => {}} />,
+    )
+    expect(html).toContain('<legend>選擇題目</legend>')
+    expect(html).toContain('年<select')
+    expect(html).toContain('月<select')
+    expect(html).toContain('日<select')
+    expect(html.match(/<select/g)).toHaveLength(3)
   })
 })

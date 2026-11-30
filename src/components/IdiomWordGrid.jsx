@@ -50,6 +50,7 @@ import {
 } from '../services/idiomWordGridService.js'
 import { loadIdiomDictionary, loadIdiomDictionaryAppendix } from '../services/idiomDictionaryService.js'
 import { trackLearningActivityAttempt } from '../services/learningProgressService.js'
+import { loadCompletedPuzzleState, saveCompletedPuzzleState } from '../services/puzzleCompletionStateService.js'
 import {
   IDIOM_DICTIONARY_ATTRIBUTION,
   IDIOM_DICTIONARY_VERSION,
@@ -313,7 +314,8 @@ export function PlayIdiomPuzzle({
   const [selectedTile, setSelectedTile] = useState(null)
   const [selectedCellKey, setSelectedCellKey] = useState('')
   const [message, setMessage] = useState('')
-  const [completed, setCompleted] = useState(Boolean(initial.completed || context.completedPuzzleIds?.includes(puzzle.id)))
+  const [completed, setCompleted] = useState(Boolean(initial.activeCompleted ?? initial.completed))
+  const [everCompleted, setEverCompleted] = useState(Boolean(initial.everCompleted || initial.completed || context.completedPuzzleIds?.includes(puzzle.id)))
   const [showCompletionDialog, setShowCompletionDialog] = useState(false)
   const [arrivingCellKey, setArrivingCellKey] = useState('')
   const [tileFlight, setTileFlight] = useState(null)
@@ -330,8 +332,46 @@ export function PlayIdiomPuzzle({
 
   useEffect(() => {
     if (typeof window === 'undefined') return
-    window.localStorage.setItem(progressKey(context.studentId, puzzle.id), JSON.stringify({ assignments, revealedKeys, hintUses, completed }))
-  }, [assignments, completed, context.studentId, hintUses, puzzle.id, revealedKeys])
+    window.localStorage.setItem(progressKey(context.studentId, puzzle.id), JSON.stringify({
+      assignments, revealedKeys, hintUses,
+      completed: everCompleted,
+      activeCompleted: completed,
+      everCompleted,
+    }))
+  }, [assignments, completed, context.studentId, everCompleted, hintUses, puzzle.id, revealedKeys])
+
+  useEffect(() => {
+    if (!context.remoteEnabled || !context.studentId) return undefined
+    let active = true
+    const local = restoreProgress(context.studentId, puzzle.id)
+    loadCompletedPuzzleState({ gameCode: 'idiom-word-grid', puzzleId: puzzle.id })
+      .then(async (saved) => {
+        if (!active) return
+        if (saved?.completedAt) {
+          setAssignments(saved.state.assignments || {})
+          setRevealedKeys(saved.state.revealedKeys || [])
+          setHintUses(Math.max(Number(saved.state.hintUses || 0), savedHintUses))
+          setCompleted(true)
+          setEverCompleted(true)
+          return
+        }
+        const historicalCompletion = Boolean(local.everCompleted || local.completed || context.completedPuzzleIds?.includes(puzzle.id))
+        if (!historicalCompletion) return
+        const completedAssignments = Object.keys(local.assignments || {}).length
+          ? local.assignments
+          : applyRevealedIdiomCells(puzzle, {}, (puzzle.board?.cells || []).map((cell) => cell.key))
+        setAssignments(completedAssignments)
+        setCompleted(true)
+        setEverCompleted(true)
+        await saveCompletedPuzzleState({
+          gameCode: 'idiom-word-grid', puzzleId: puzzle.id,
+          state: { assignments: completedAssignments, revealedKeys: local.revealedKeys || [], hintUses: Math.max(Number(local.hintUses || 0), savedHintUses) },
+          completedAt: new Date().toISOString(),
+        })
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [context.completedPuzzleIds, context.remoteEnabled, context.studentId, puzzle, savedHintUses])
 
   useEffect(() => () => {
     if (animationTimerRef.current) window.clearTimeout(animationTimerRef.current)
@@ -533,15 +573,24 @@ export function PlayIdiomPuzzle({
       }
       return
     }
-    const wasCompleted = completed
+    const wasCompleted = everCompleted
+    const completedAt = new Date().toISOString()
     if (!context.studentId || puzzle.id.startsWith('starter-')) {
       setCompleted(true)
+      setEverCompleted(true)
       setShowCompletionDialog(true)
       onPuzzleCompleted(puzzle.id)
       setMessage('全部正確，已解鎖本關成語的釋義與出處。')
       if (!wasCompleted) {
         const earned = hintUses ? 3 : 4
         onEnergyChange(context.energy + earned, { earned })
+      }
+      if (context.studentId && context.remoteEnabled) {
+        try {
+          await saveCompletedPuzzleState({ gameCode: 'idiom-word-grid', puzzleId: puzzle.id, state: { assignments, revealedKeys, hintUses }, completedAt })
+        } catch {
+          setMessage('全部正確，已解鎖本關成語；完整答案目前先保留於這台裝置。')
+        }
       }
       return
     }
@@ -550,12 +599,21 @@ export function PlayIdiomPuzzle({
       const saved = await completeIdiomPuzzle({ puzzleId: puzzle.id, hintsUsed: hintUses, focusTaskId })
       await trackLearningActivityAttempt(buildIdiomCompletionProgress({ puzzle, focusTaskId, hintUses }))
       setCompleted(true)
+      setEverCompleted(true)
       setShowCompletionDialog(true)
       onPuzzleCompleted(puzzle.id)
       onEnergyChange(saved.energy, { earned: saved.energyEarned })
-      setMessage(`全部正確，已解鎖成語學習。${saved.energyEarned ? `本關獲得 ${saved.energyEarned} 點能量。` : '本關已領取過能量。'}${saved.taskCompleted ? '每日任務也已完成。' : ''}`)
+      let answerSyncMessage = ''
+      try {
+        await saveCompletedPuzzleState({ gameCode: 'idiom-word-grid', puzzleId: puzzle.id, state: { assignments, revealedKeys, hintUses }, completedAt })
+        answerSyncMessage = '完整答案已保留於帳號。'
+      } catch {
+        answerSyncMessage = '完整答案目前先保留於這台裝置。'
+      }
+      setMessage(`全部正確，已解鎖成語學習。${saved.energyEarned ? `本關獲得 ${saved.energyEarned} 點能量。` : '本關已領取過能量。'}${saved.taskCompleted ? '每日任務也已完成。' : ''}${answerSyncMessage}`)
     } catch (error) {
       setCompleted(true)
+      setEverCompleted(true)
       setShowCompletionDialog(true)
       onPuzzleCompleted(puzzle.id)
       setMessage(`${error.message}；本機仍保留本次通關。`)
@@ -591,8 +649,8 @@ export function PlayIdiomPuzzle({
           </div>
         </section>
         <div className="idiom-play-actions">
-          <button type="button" className="secondary-button" onClick={reset}><RotateCcw aria-hidden="true" />{completed ? '重新挑戰本關' : '重新開始'}</button>
-          {completed && <button type="button" className="secondary-button" onClick={() => setShowCompletionDialog(true)}><BookOpen aria-hidden="true" />查看本關成語解說</button>}
+          <button type="button" className="secondary-button" onClick={reset}><RotateCcw aria-hidden="true" />{everCompleted ? '重新挑戰本關' : '重新開始'}</button>
+          {everCompleted && <button type="button" className="secondary-button" onClick={() => setShowCompletionDialog(true)}><BookOpen aria-hidden="true" />查看本關成語解說</button>}
           <button type="button" className="primary-button" disabled={busy} onClick={checkAnswer}><Check aria-hidden="true" />完成檢查</button>
         </div>
         {message && <p className="idiom-status-message" role="status">{message}</p>}
