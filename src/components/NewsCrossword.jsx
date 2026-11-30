@@ -40,6 +40,7 @@ import {
   saveNewsCrosswordPuzzle,
 } from '../services/newsCrosswordService.js'
 import { trackLearningActivityAttempt } from '../services/learningProgressService.js'
+import { loadCompletedPuzzleState, saveCompletedPuzzleState } from '../services/puzzleCompletionStateService.js'
 import './wordGridPuzzle.css'
 import './newsCrossword.css'
 
@@ -197,7 +198,7 @@ function ClueList({ title, clues, onSelect, activeClue }) {
 
 function loadSavedProgress(puzzle, progressOwnerId) {
   if (!puzzle?.id || typeof window === 'undefined') return { answers: {}, perfectCompletedAt: '' }
-  const key = accountPuzzleProgressKey('news-crossword', progressOwnerId, puzzle.id)
+  const key = accountPuzzleProgressKey('news-crossword', progressOwnerId || 'guest', puzzle.id)
   if (!key) return { answers: {}, perfectCompletedAt: '' }
   try {
     return restoreNewsCrosswordProgress(JSON.parse(window.localStorage.getItem(key) || '{}'), puzzle.grid)
@@ -228,13 +229,37 @@ function PlayArea({ puzzle, progressOwnerId }) {
   const [activeClue, setActiveClue] = useState(null)
   const [message, setMessage] = useState('')
   const [mistakeFeedback, setMistakeFeedback] = useState([])
-  const storageKey = useMemo(() => accountPuzzleProgressKey('news-crossword', progressOwnerId, puzzle.id), [progressOwnerId, puzzle.id])
+  const storageKey = useMemo(() => accountPuzzleProgressKey('news-crossword', progressOwnerId || 'guest', puzzle.id), [progressOwnerId, puzzle.id])
   const activeIndexes = activeClue ? cellsForClue(puzzle.grid, activeClue) : []
 
   useEffect(() => {
     if (!storageKey || typeof window === 'undefined') return
     window.localStorage.setItem(storageKey, JSON.stringify({ answers, perfectCompletedAt }))
   }, [answers, perfectCompletedAt, storageKey])
+
+  useEffect(() => {
+    if (!progressOwnerId) return undefined
+    let active = true
+    const local = loadSavedProgress(puzzle, progressOwnerId)
+    loadCompletedPuzzleState({ gameCode: 'news-crossword', puzzleId: puzzle.id })
+      .then(async (saved) => {
+        if (!active) return
+        if (saved?.completedAt) {
+          const restored = restoreNewsCrosswordProgress({ ...saved.state, perfectCompletedAt: saved.completedAt }, puzzle.grid)
+          setAnswers(restored.answers)
+          setPerfectCompletedAt(restored.perfectCompletedAt)
+          return
+        }
+        if (local.perfectCompletedAt) {
+          await saveCompletedPuzzleState({
+            gameCode: 'news-crossword', puzzleId: puzzle.id,
+            state: { answers: local.answers }, completedAt: local.perfectCompletedAt,
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [progressOwnerId, puzzle])
 
   const updateAnswer = (index, value) => {
     setAnswers((current) => {
@@ -246,18 +271,28 @@ function PlayArea({ puzzle, progressOwnerId }) {
     setMessage('')
     setMistakeFeedback([])
   }
-  const check = () => {
+  const check = async () => {
     const result = assessNewsCrosswordAnswer(puzzle, answers)
     setMistakeFeedback(result.mistakeFeedback || [])
     if (result.status === 'incomplete') setMessage('仍有白格尚未填寫。')
     else if (result.status === 'practice-complete') setMessage('已填完；本題尚未收錄答案，暫時無法核對。')
     else if (result.correct) {
+      const completedAt = perfectCompletedAt || new Date().toISOString()
       if (!perfectCompletedAt && progressOwnerId) {
         const answerCellCount = puzzle.grid.filter((cell) => cell.type === newsCrosswordCellTypes.empty).length
         trackLearningActivityAttempt(buildNewsCrosswordProgress({ puzzle, answerCellCount }))
       }
-      setPerfectCompletedAt((current) => current || new Date().toISOString())
-      setMessage('全部答對，完整答案已解鎖。')
+      setPerfectCompletedAt(completedAt)
+      if (progressOwnerId) {
+        try {
+          await saveCompletedPuzzleState({ gameCode: 'news-crossword', puzzleId: puzzle.id, state: { answers }, completedAt })
+          setMessage('全部答對，完整答案已保留於帳號。')
+        } catch {
+          setMessage('全部答對，已解鎖答案；目前先保留於這台裝置。')
+        }
+      } else {
+        setMessage('全部答對；訪客答案已暫存在這台裝置。')
+      }
     } else {
       setMessage(`目前有 ${result.incorrectIndexes.length} 格不正確，請依提示再檢查；系統不會直接顯示答案。`)
     }
@@ -275,7 +310,7 @@ function PlayArea({ puzzle, progressOwnerId }) {
             <p className="word-grid-hint">點選橫式或直式提示可標示對應範圍，再於白格輸入答案。水果格是阻隔格，不需填寫。</p>
             <CrosswordBoard puzzle={puzzle} answers={answers} onAnswer={updateAnswer} activeIndexes={activeIndexes} />
             <div className="word-grid-actions">
-              <button type="button" className="secondary-button" onClick={clear}><RotateCcw aria-hidden="true" />清除重填</button>
+              <button type="button" className="secondary-button" onClick={clear}><RotateCcw aria-hidden="true" />{perfectCompletedAt ? '重新挑戰' : '清除重填'}</button>
               <button type="button" className="primary-button" onClick={check}><Check aria-hidden="true" />核對答案</button>
             </div>
             {message && <p className="word-grid-message" role="status">{message}</p>}
@@ -543,7 +578,7 @@ export default function NewsCrossword({ guestMode = false }) {
       </nav>
       <main className="word-grid-main">
         <section className="word-grid-intro"><div><p className="eyebrow">NEWS CROSSWORD</p><h2>從橫式與直式線索交會找出答案</h2><p>固定 8 × 8；橫式以國字題號、直式以阿拉伯數字題號標示。</p></div><button type="button" onClick={() => setShowInstructions((value) => !value)} aria-expanded={showInstructions}>玩法說明<ChevronDown aria-hidden="true" /></button></section>
-        {showInstructions && <div className="word-grid-instructions"><p>水果或純色格是阻隔格，不需填寫。橫式答案由左至右，直式答案由上至下；題號標在答案的起始格，同一格可能同時有橫式與直式題號。</p><p>點提示可標示對應範圍。完成全部白格後按「核對答案」；答錯時只提示錯誤格數，不直接公布答案。全部答對後才可展開完整答案。</p></div>}
+        {showInstructions && <div className="word-grid-instructions"><p>水果或純色格是阻隔格，不需填寫。橫式答案由左至右，直式答案由上至下；題號標在答案的起始格，同一格可能同時有橫式與直式題號。</p><p>點提示可標示對應範圍。完成全部白格後按「核對答案」；答錯時只提示錯誤格數，不直接公布答案。通關後，登入學生的答案會保留於帳號；訪客只暫存在目前瀏覽器。重新挑戰不會關閉已解鎖的完整答案。</p></div>}
         {editing ? <PuzzleEditor puzzle={editing} onSaved={async () => { await load(); setEditing(null) }} onCancel={() => setEditing(null)} /> : puzzle ? <>
           <div className="word-grid-issue-bar"><PuzzleDateSelects puzzles={state.puzzles.filter((item) => state.canManage || item.status === 'published')} selectedId={puzzle.id} onSelect={setSelectedId} /><div><strong>{formatIssueDate(puzzle.publishedOn)}</strong><span>{puzzle.title}・{puzzle.sourceName}{puzzle.designerName ? `・${puzzle.designerName}` : ''}</span></div>{state.canManage && <div className="word-grid-admin-actions"><button type="button" onClick={() => setEditing(puzzle)}><Pencil aria-hidden="true" />編輯</button><button type="button" onClick={async () => { await archiveNewsCrosswordPuzzle(puzzle.id); await load() }}><Eraser aria-hidden="true" />封存</button></div>}</div>
           <div className="word-grid-layout"><PlayArea key={`${state.progressOwnerId || 'temporary'}:${puzzle.id}`} puzzle={puzzle} progressOwnerId={state.progressOwnerId} /></div>

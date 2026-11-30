@@ -28,17 +28,54 @@ import { isSupabaseConfigured } from '../lib/supabase.js'
 import { accountPuzzleProgressKey } from '../lib/puzzleProgress.js'
 import { loadNumberGridPuzzles, saveNumberGridPuzzle } from '../services/numberGridPuzzleService.js'
 import { trackLearningActivityAttempt } from '../services/learningProgressService.js'
+import { loadCompletedPuzzleState, saveCompletedPuzzleState } from '../services/puzzleCompletionStateService.js'
 import './numberGridChallenge.css'
 
 function loadProgress(challenge, progressOwnerId) {
   if (typeof window === 'undefined') return restoreNumberGridProgress({})
-  const storageKey = accountPuzzleProgressKey('number-grid', progressOwnerId, challenge.id)
+  const storageKey = accountPuzzleProgressKey('number-grid', progressOwnerId || 'guest', challenge.id)
   if (!storageKey) return restoreNumberGridProgress({})
   try {
     return restoreNumberGridProgress(JSON.parse(window.localStorage.getItem(storageKey) || '{}'))
   } catch {
     return restoreNumberGridProgress({})
   }
+}
+
+function numberGridDateParts(challenge) {
+  const [year = '', month = '', day = ''] = String(challenge?.issueOn || challenge?.id || '').split('-')
+  return { year, month, day }
+}
+
+export function NumberGridDateSelects({ puzzles, selectedId, onSelect }) {
+  const selected = puzzles.find((puzzle) => puzzle.id === selectedId) || puzzles[0]
+  if (!selected) return null
+  const selectedDate = numberGridDateParts(selected)
+  const years = [...new Set(puzzles.map((puzzle) => numberGridDateParts(puzzle).year))]
+    .sort((a, b) => Number(b) - Number(a))
+  const months = [...new Set(puzzles
+    .filter((puzzle) => numberGridDateParts(puzzle).year === selectedDate.year)
+    .map((puzzle) => numberGridDateParts(puzzle).month))]
+    .sort((a, b) => Number(b) - Number(a))
+  const days = puzzles
+    .filter((puzzle) => {
+      const date = numberGridDateParts(puzzle)
+      return date.year === selectedDate.year && date.month === selectedDate.month
+    })
+    .sort((a, b) => String(b.issueOn || b.id).localeCompare(String(a.issueOn || a.id)))
+  const chooseFirst = (matches) => {
+    const next = [...matches]
+      .sort((a, b) => String(b.issueOn || b.id).localeCompare(String(a.issueOn || a.id)))[0]
+    if (next) onSelect(next.id)
+  }
+  return (
+    <fieldset className="number-grid-date-fields">
+      <legend>選擇題目</legend>
+      <label>年<select value={selectedDate.year} onChange={(event) => chooseFirst(puzzles.filter((puzzle) => numberGridDateParts(puzzle).year === event.target.value))}>{years.map((year) => <option key={year} value={year}>{year}</option>)}</select></label>
+      <label>月<select value={selectedDate.month} onChange={(event) => chooseFirst(puzzles.filter((puzzle) => { const date = numberGridDateParts(puzzle); return date.year === selectedDate.year && date.month === event.target.value }))}>{months.map((month) => <option key={month} value={month}>{Number(month)}</option>)}</select></label>
+      <label>日<select value={selected.id} onChange={(event) => onSelect(event.target.value)}>{days.map((puzzle) => <option key={puzzle.id} value={puzzle.id}>{Number(numberGridDateParts(puzzle).day)}{puzzle.status && puzzle.status !== 'published' ? `（${puzzle.status === 'draft' ? '草稿' : '封存'}）` : ''}</option>)}</select></label>
+    </fieldset>
+  )
 }
 
 function clueClass(checked, correct) {
@@ -245,7 +282,7 @@ export default function NumberGridChallenge({ guestMode = false }) {
   const [selectedId, setSelectedId] = useState(numberGridChallenges.at(-1).id)
   const challenge = useMemo(() => catalog.puzzles.find((item) => item.id === selectedId) || catalog.puzzles.at(-1) || numberGridChallenges.at(-1), [catalog.puzzles, selectedId])
   const storageKey = useMemo(
-    () => accountPuzzleProgressKey('number-grid', catalog.progressOwnerId, challenge.id),
+    () => accountPuzzleProgressKey('number-grid', catalog.progressOwnerId || 'guest', challenge.id),
     [catalog.progressOwnerId, challenge.id],
   )
   const initialProgress = useMemo(() => loadProgress(challenge, catalog.progressOwnerId), [challenge, catalog.progressOwnerId])
@@ -284,6 +321,30 @@ export default function NumberGridChallenge({ guestMode = false }) {
     window.localStorage.setItem(storageKey, JSON.stringify(serializeNumberGridProgress(entries, perfectCompletedAt)))
   }, [entries, loadedStorageKey, perfectCompletedAt, storageKey])
 
+  useEffect(() => {
+    if (!catalog.progressOwnerId) return undefined
+    let active = true
+    const local = loadProgress(challenge, catalog.progressOwnerId)
+    loadCompletedPuzzleState({ gameCode: 'number-grid', puzzleId: challenge.id })
+      .then(async (saved) => {
+        if (!active) return
+        if (saved?.completedAt) {
+          const restored = restoreNumberGridProgress({ ...saved.state, perfectCompletedAt: saved.completedAt })
+          setEntries(restored.entries)
+          setPerfectCompletedAt(restored.perfectCompletedAt)
+          return
+        }
+        if (local.perfectCompletedAt) {
+          await saveCompletedPuzzleState({
+            gameCode: 'number-grid', puzzleId: challenge.id,
+            state: { entries: local.entries }, completedAt: local.perfectCompletedAt,
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [catalog.progressOwnerId, challenge])
+
   const usedNumbers = new Set(entries.filter(Boolean))
   const placeNumber = (cellIndex) => {
     if (selectedNumber == null) {
@@ -302,7 +363,7 @@ export default function NumberGridChallenge({ guestMode = false }) {
     setMessage('')
   }
 
-  const checkAnswer = () => {
+  const checkAnswer = async () => {
     const result = assessNumberGridChallenge(challenge, entries)
     if (!result.complete) {
       setMessage('請先填滿 9 個方格。')
@@ -316,6 +377,7 @@ export default function NumberGridChallenge({ guestMode = false }) {
     }
     setCheckedResult(result)
     if (result.correct) {
+      const completedAt = perfectCompletedAt || new Date().toISOString()
       if (!perfectCompletedAt) {
         trackLearningActivityAttempt({
           subjectCode: 'puzzle', activityCode: 'number_grid', activityName: '十拿九穩之變形挑戰',
@@ -324,8 +386,17 @@ export default function NumberGridChallenge({ guestMode = false }) {
           metadata: { issueOn: challenge.issueOn || challenge.id || null },
         })
       }
-      setPerfectCompletedAt((current) => current || new Date().toISOString())
-      setMessage('全部加總正確，已完成挑戰並解鎖解答。')
+      setPerfectCompletedAt(completedAt)
+      if (catalog.progressOwnerId) {
+        try {
+          await saveCompletedPuzzleState({ gameCode: 'number-grid', puzzleId: challenge.id, state: { entries }, completedAt })
+          setMessage('全部加總正確，已完成挑戰；答案與解說已保留於帳號。')
+        } catch {
+          setMessage('全部加總正確，已解鎖解答；目前先保留於這台裝置。')
+        }
+      } else {
+        setMessage('全部加總正確，已完成挑戰；訪客答案已暫存在這台裝置。')
+      }
     } else {
       setMessage('仍有加總不正確；紅色提示可協助你找出需要調整的位置。')
     }
@@ -355,6 +426,7 @@ export default function NumberGridChallenge({ guestMode = false }) {
           <section className="number-grid-instructions">
             <p>從 1～10 選出 9 個數字，分別填入 9 個方格，每個數字只能使用一次。</p>
             <p><strong>圓圈數字</strong>是周圍所有相鄰方格的總和；<strong>箭頭數字</strong>是該橫列或直行方格的總和。先選數字，再點空格；點已填入的格子可取回數字。</p>
+            <p>通關後，登入學生的答案會保留於帳號；訪客只暫存在目前瀏覽器。重新挑戰不會關閉已解鎖的解答說明。</p>
           </section>
         )}
         {catalog.warning && <p className="number-grid-catalog-warning" role="status">{catalog.warning}</p>}
@@ -362,14 +434,14 @@ export default function NumberGridChallenge({ guestMode = false }) {
         <section className="number-grid-challenge-card">
           <div className="number-grid-challenge-heading">
             <div><p className="eyebrow">CHALLENGE</p><h2>{challenge.label}：{challenge.title}</h2></div>
-            <label>選擇題目<select value={challenge.id} onChange={(event) => setSelectedId(event.target.value)}>{[...catalog.puzzles].reverse().map((item) => <option value={item.id} key={item.id}>{item.label}{catalog.canManage && item.status !== 'published' ? `（${item.status === 'draft' ? '草稿' : '封存'}）` : ''}</option>)}</select></label>
+            <NumberGridDateSelects puzzles={catalog.puzzles.filter((item) => catalog.canManage || !item.status || item.status === 'published')} selectedId={challenge.id} onSelect={setSelectedId} />
           </div>
           {catalog.canManage && <div className="number-grid-admin-actions"><button type="button" onClick={() => setEditing(challenge)}><Pencil aria-hidden="true" />編輯本期</button></div>}
           <div className="number-grid-workspace">
             <div>
               <ChallengeBoard challenge={challenge} entries={entries} onCellClick={placeNumber} checkedResult={checkedResult} />
               <div className="number-grid-actions">
-                <button type="button" className="secondary-button" onClick={reset}><RotateCcw aria-hidden="true" />重新開始</button>
+                <button type="button" className="secondary-button" onClick={reset}><RotateCcw aria-hidden="true" />{perfectCompletedAt ? '重新挑戰' : '重新開始'}</button>
                 <button type="button" className="primary-button" onClick={checkAnswer}><Check aria-hidden="true" />完成檢查</button>
               </div>
               {message && <p className="number-grid-message" role="status">{message}</p>}

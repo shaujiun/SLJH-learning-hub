@@ -37,6 +37,7 @@ import {
   saveWordGridPuzzle,
 } from '../services/wordGridPuzzleService.js'
 import { trackLearningActivityAttempt } from '../services/learningProgressService.js'
+import { loadCompletedPuzzleState, saveCompletedPuzzleState } from '../services/puzzleCompletionStateService.js'
 import './wordGridPuzzle.css'
 
 const defaultPuzzle = {
@@ -131,7 +132,7 @@ function PuzzleDateSelects({ puzzles, selectedId, onSelect }) {
 
 function loadSavedProgress(puzzle, progressOwnerId) {
   if (!puzzle?.id || typeof window === 'undefined') return { assignments: {}, perfectCompletedAt: '' }
-  const storageKey = accountPuzzleProgressKey('word-grid', progressOwnerId, puzzle.id)
+  const storageKey = accountPuzzleProgressKey('word-grid', progressOwnerId || 'guest', puzzle.id)
   if (!storageKey) return { assignments: {}, perfectCompletedAt: '' }
   try {
     const parsed = JSON.parse(window.localStorage.getItem(storageKey) || '{}')
@@ -228,7 +229,7 @@ export function AnswerPanel({ puzzle, unlocked }) {
 function PlayArea({ puzzle, progressOwnerId }) {
   const bankTiles = useMemo(() => createBankTiles(puzzle.characterBank), [puzzle.characterBank])
   const storageKey = useMemo(
-    () => accountPuzzleProgressKey('word-grid', progressOwnerId, puzzle.id),
+    () => accountPuzzleProgressKey('word-grid', progressOwnerId || 'guest', puzzle.id),
     [progressOwnerId, puzzle.id],
   )
   const initialProgress = useMemo(() => loadSavedProgress(puzzle, progressOwnerId), [puzzle, progressOwnerId])
@@ -241,6 +242,30 @@ function PlayArea({ puzzle, progressOwnerId }) {
     if (!storageKey || typeof window === 'undefined') return
     window.localStorage.setItem(storageKey, JSON.stringify(serializeWordGridProgress(assignments, perfectCompletedAt)))
   }, [assignments, perfectCompletedAt, storageKey])
+
+  useEffect(() => {
+    if (!progressOwnerId) return undefined
+    let active = true
+    const local = loadSavedProgress(puzzle, progressOwnerId)
+    loadCompletedPuzzleState({ gameCode: 'word-grid', puzzleId: puzzle.id })
+      .then(async (saved) => {
+        if (!active) return
+        if (saved?.completedAt) {
+          const restored = restoreWordGridProgress({ ...saved.state, perfectCompletedAt: saved.completedAt }, puzzle.grid, puzzle.characterBank)
+          setAssignments(restored.assignments)
+          setPerfectCompletedAt(restored.perfectCompletedAt)
+          return
+        }
+        if (local.perfectCompletedAt) {
+          await saveCompletedPuzzleState({
+            gameCode: 'word-grid', puzzleId: puzzle.id,
+            state: { assignments: local.assignments }, completedAt: local.perfectCompletedAt,
+          })
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [progressOwnerId, puzzle])
 
   const usedTileIds = new Set(Object.values(assignments))
   const handleCellClick = (cellIndex) => {
@@ -273,11 +298,12 @@ function PlayArea({ puzzle, progressOwnerId }) {
     setMessage('已清除本期填寫內容。')
   }
 
-  const checkAnswer = () => {
+  const checkAnswer = async () => {
     const result = assessWordGridAnswer(puzzle, assignments)
     if (result.status === 'incomplete') setMessage('還有白格尚未填寫。')
     else if (result.status === 'practice-complete') setMessage('字卡已全部填入；本期暫無完整解答，因此不判分。')
     else if (result.correct) {
+      const completedAt = perfectCompletedAt || new Date().toISOString()
       if (!perfectCompletedAt) {
         trackLearningActivityAttempt({
           subjectCode: 'puzzle', activityCode: 'word_grid', activityName: '填字圖',
@@ -286,8 +312,17 @@ function PlayArea({ puzzle, progressOwnerId }) {
           metadata: { publishedOn: puzzle.publishedOn || null },
         })
       }
-      setPerfectCompletedAt((current) => current || new Date().toISOString())
-      setMessage('全部正確，已解鎖本期解答與解答說明。')
+      setPerfectCompletedAt(completedAt)
+      if (progressOwnerId) {
+        try {
+          await saveCompletedPuzzleState({ gameCode: 'word-grid', puzzleId: puzzle.id, state: { assignments }, completedAt })
+          setMessage('全部正確，答案與解答說明已保留於帳號。')
+        } catch {
+          setMessage('全部正確，已解鎖解答；目前先保留於這台裝置。')
+        }
+      } else {
+        setMessage('全部正確；訪客答案已暫存在這台裝置。')
+      }
     }
     else setMessage('還有文字位置不正確，可以再調整。')
   }
@@ -304,7 +339,7 @@ function PlayArea({ puzzle, progressOwnerId }) {
             <p className="word-grid-hint">先選右側文字，再點選題目白格；點已有文字的格子可將文字放回字庫。</p>
             <PuzzleGrid puzzle={puzzle} assignments={assignments} onCellClick={handleCellClick} />
             <div className="word-grid-actions">
-              <button type="button" className="secondary-button" onClick={clearAll}><RotateCcw aria-hidden="true" />重新開始</button>
+              <button type="button" className="secondary-button" onClick={clearAll}><RotateCcw aria-hidden="true" />{perfectCompletedAt ? '重新挑戰' : '重新開始'}</button>
               <button type="button" className="primary-button" onClick={checkAnswer}><Check aria-hidden="true" />完成檢查</button>
             </div>
             {message && <p className="word-grid-message" role="status">{message}</p>}
@@ -670,7 +705,7 @@ export default function WordGridPuzzle({ guestMode = false }) {
           </div>
           <button type="button" onClick={() => setShowInstructions((value) => !value)} aria-expanded={showInstructions}>遊戲說明<ChevronDown aria-hidden="true" /></button>
         </section>
-        {showInstructions && <div className="word-grid-instructions"><p>將字庫中的文字各使用一次，填入白色空格。橫向由左至右、直向由上至下，都要能形成正確語詞或文句。黑格不可填，題目中的文字是提示。</p><p>可用年、月、日選擇想挑戰的期數；題目會在答案確認後才發布。登入後，作答進度會依帳號分開保存於目前裝置，不會與老師或其他學生共用。每一期至少完成一輪並全部答對後，才可展開該期解答與解答說明。</p></div>}
+        {showInstructions && <div className="word-grid-instructions"><p>將字庫中的文字各使用一次，填入白色空格。橫向由左至右、直向由上至下，都要能形成正確語詞或文句。黑格不可填，題目中的文字是提示。</p><p>可用年、月、日選擇想挑戰的期數；題目會在答案確認後才發布。登入學生通關後，答案會保留於帳號並可跨裝置查看；訪客只暫存在目前瀏覽器。重新挑戰不會關閉已解鎖的解答與解答說明。</p></div>}
         {editing ? <PuzzleEditor puzzle={editing} onSaved={async () => { await load(); setEditing(null) }} onCancel={() => setEditing(null)} /> : puzzle ? <>
           <div className="word-grid-issue-bar">
             <PuzzleDateSelects puzzles={state.puzzles.filter((item) => state.canManage || item.status === 'published')} selectedId={puzzle.id} onSelect={setSelectedId} />

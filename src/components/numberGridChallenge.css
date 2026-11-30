@@ -71,8 +71,10 @@
   border-radius: 18px;
   box-shadow: 0 10px 26px rgba(72, 55, 36, 0.08);
 }
-.number-grid-challenge-heading label { display: grid; gap: 0.25rem; font-weight: 800; }
-.number-grid-challenge-heading select { padding: 0.55rem 0.7rem; background: #fff; border: 1px solid #aa9d8d; border-radius: 9px; font: inherit; }
+.number-grid-date-fields { display: grid; grid-template-columns: repeat(3, minmax(74px, 1fr)); gap: 0.45rem; min-width: min(100%, 330px); margin: 0; padding: 0.45rem 0.6rem 0.6rem; border: 1px solid #c6b9a7; border-radius: 12px; }
+.number-grid-date-fields legend { padding: 0 0.3rem; font-weight: 800; }
+.number-grid-date-fields label { display: grid; gap: 0.2rem; color: #675a4d; font-size: 0.82rem; font-weight: 800; }
+.number-grid-date-fields select { min-width: 0; padding: 0.55rem 0.5rem; background: #fff; border: 1px solid #aa9d8d; border-radius: 9px; font: inherit; font-size: 1rem; }
 .number-grid-catalog-warning { padding: 0.7rem 1rem; color: #794b22; background: #fff1d2; border-radius: 10px; }
 .number-grid-admin-actions { display: flex; justify-content: flex-end; margin-top: 0.5rem; }
 .number-grid-admin-actions button { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.35rem 0.65rem; color: #754719; background: #fff8e7; border: 1px solid #bc9c6f; border-radius: 8px; font: inherit; cursor: pointer; }
@@ -245,6 +247,7 @@
   .number-grid-challenge-heading { align-items: flex-start; flex-direction: column; }
   .number-grid-intro > div,
   .number-grid-challenge-heading > div { min-width: 0; }
+  .number-grid-date-fields { width: 100%; min-width: 0; }
   .number-grid-actions { flex-wrap: wrap; }
   .number-grid-circle-clue { width: 36px; font-size: 0.82rem; }
   .number-grid-line-clue { min-width: 44px; padding: 0.18rem 0.25rem; font-size: 0.88rem; }
