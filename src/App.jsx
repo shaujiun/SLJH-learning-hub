@@ -72,6 +72,7 @@ const LearningMapLibrary = lazy(() => import('./components/LearningMapLibrary.js
 const PythagorasChallenge = lazy(() => import('./components/PythagorasChallenge.jsx'))
 const FactorClash = lazy(() => import('./components/FactorClash.jsx'))
 const YiziQianjinHub = lazy(() => import('./components/YiziQianjinHub.jsx'))
+const AdminProjectTracker = lazy(() => import('./components/AdminProjectTracker.jsx'))
 
 const contactBookUrl = import.meta.env.VITE_CONTACT_BOOK_URL?.trim()
   || 'https://shaujiun.github.io/SLJH114-06OCB/'
@@ -975,6 +976,9 @@ function LearningHub({ requestedSubject = '' }) {
               <p className="eyebrow">STAFF PREVIEW</p>
               <h1>{profile.displayName}，歡迎查看各科學習入口</h1>
               <p>學生登入後，只會看到共同內容及符合本人數學、英語 A／B 分組的學習系統。</p>
+              {adminPreview && <div className="button-row">
+                <a className="secondary-button" href="?admin=project-tracker">系統建置與待辦</a>
+              </div>}
             </div>
             <div className="welcome-figure"><Brain aria-hidden="true" /></div>
           </section>
@@ -1011,6 +1015,10 @@ export default function App() {
   const searchParams = new URLSearchParams(window.location.search)
   const requestedGame = searchParams.get('game')
   const guestMode = searchParams.get('guest') === '1'
+  if (searchParams.get('admin') === 'project-tracker') {
+    if (guestMode) return <GuestPracticeHub />
+    return <Suspense fallback={<LoadingScreen />}><AdminProjectTracker contactBookUrl={contactBookUrl} /></Suspense>
+  }
   if (requestedGame === 'animal-equation') {
     return <Suspense fallback={<LoadingScreen />}><AnimalEquationExperience /></Suspense>
   }
