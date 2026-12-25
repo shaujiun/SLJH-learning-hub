@@ -797,6 +797,21 @@ function LearningSystemManager({ onSystemsChanged }) {
   )
 }
 
+export function StaffWelcome({ displayName, adminPreview }) {
+  return <section className="welcome-panel staff-welcome">
+    <div>
+      <p className="eyebrow">STAFF PREVIEW</p>
+      <h1>{displayName}，歡迎查看各科學習入口</h1>
+      <p>學生登入後，只會看到共同內容及符合本人數學、英語 A／B 分組的學習系統。</p>
+      <div className="button-row">
+        {adminPreview && <a className="secondary-button" href="?admin=project-tracker">系統建置與待辦</a>}
+        <a className="secondary-button" href={contactBookUrl}><ArrowLeft aria-hidden="true" />返回聯絡簿</a>
+      </div>
+    </div>
+    <div className="welcome-figure"><Brain aria-hidden="true" /></div>
+  </section>
+}
+
 function LearningHub({ requestedSubject = '' }) {
   const [state, setState] = useState({ loading: true, data: null, error: '' })
   const [selectedTaskId, setSelectedTaskId] = useState('')
@@ -971,17 +986,7 @@ function LearningHub({ requestedSubject = '' }) {
             </div>
           </>
         ) : (
-          <section className="welcome-panel staff-welcome">
-            <div>
-              <p className="eyebrow">STAFF PREVIEW</p>
-              <h1>{profile.displayName}，歡迎查看各科學習入口</h1>
-              <p>學生登入後，只會看到共同內容及符合本人數學、英語 A／B 分組的學習系統。</p>
-              {adminPreview && <div className="button-row">
-                <a className="secondary-button" href="?admin=project-tracker">系統建置與待辦</a>
-              </div>}
-            </div>
-            <div className="welcome-figure"><Brain aria-hidden="true" /></div>
-          </section>
+          <StaffWelcome displayName={profile.displayName} adminPreview={adminPreview} />
         )}
 
         {role === 'admin' && <LearningSystemManager onSystemsChanged={load} />}

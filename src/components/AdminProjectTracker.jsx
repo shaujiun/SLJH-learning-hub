@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { canManageLearningContent } from '../services/learningService.js'
 import { supabase } from '../lib/supabase.js'
+import { indexTrackerFollowups, selectTrackerItems } from '../lib/adminTrackerFollowups.js'
 import {
   loadTrackerItems,
   saveTrackerItem,
@@ -26,17 +27,21 @@ function Options({ values }) {
   return Object.entries(values).map(([value, label]) => <option key={value} value={value}>{label}</option>)
 }
 
-function TrackerForm({ editor, onChange, onSave, onCancel, busy }) {
+function TrackerForm({ editor, onChange, onSave, onCancel, busy, sourceTitle }) {
   const { id, draft } = editor
   const milestone = draft.kind === 'milestone'
   const bind = (field) => ({ value: draft[field] ?? '', onChange: (event) => onChange(field, event.target.value) })
+  const editableKinds = id || sourceTitle
+    ? Object.fromEntries(Object.entries(kinds).filter(([kind]) => kind !== 'milestone' || milestone))
+    : kinds
   return (
     <form className="tracker-form" onSubmit={(event) => { event.preventDefault(); onSave() }}>
       <h2>{id ? '編輯項目' : '新增項目'}</h2>
+      {sourceTitle && <p className="tracker-help">關聯建置紀錄：{sourceTitle}</p>}
       <fieldset disabled={busy}>
         <label>系統<select {...bind('project')}><Options values={projects} /></select></label>
         <label>類型<select {...bind('kind')} disabled={Boolean(id) && milestone}>
-          <Options values={id && !milestone ? Object.fromEntries(Object.entries(kinds).filter(([kind]) => kind !== 'milestone')) : kinds} />
+          <Options values={editableKinds} />
         </select></label>
         <label className="tracker-wide">項目名稱<input {...bind('title')} autoFocus required maxLength={120} /></label>
         <label>{milestone ? '紀錄日期' : '期限（選填）'}<input type="date" {...bind('item_date')} required={milestone} /></label>
@@ -51,7 +56,7 @@ function TrackerForm({ editor, onChange, onSave, onCancel, busy }) {
   )
 }
 
-function TrackerRow({ item, onEdit, onToggle, disabled }) {
+function TrackerRow({ item, onEdit, onToggle, onAddFollowup, onViewPending, sourceTitle, counts, disabled }) {
   return (
     <li className="tracker-row">
       <div className="tracker-row-content">
@@ -67,9 +72,19 @@ function TrackerRow({ item, onEdit, onToggle, disabled }) {
           {item.item_date && <time dateTime={item.item_date}>{item.stage ? '' : '期限 '}{item.item_date}</time>}
           {evidenceLink(item.evidence_url) && <a href={item.evidence_url} target="_blank" rel="noreferrer">版本佐證</a>}
         </div>
+        {sourceTitle && <p className="tracker-source">關聯建置紀錄：{sourceTitle}</p>}
         {item.details && <p>{item.details}</p>}
+        {counts?.pending > 0 && <button type="button" className="tracker-followup-link"
+          aria-label={`查看 ${item.title} 的 ${counts.pending} 筆待處理`} onClick={() => onViewPending(item)}>
+          查看待處理（{counts.pending}）
+        </button>}
+        {!counts?.pending && counts?.done > 0 && <small className="tracker-source">已勾選 {counts.done} 筆關聯待辦</small>}
       </div>
-      <button type="button" className="secondary-button" aria-label={`編輯：${item.title}`} disabled={disabled} onClick={() => onEdit(item)}>編輯</button>
+      <div className="tracker-row-actions">
+        {item.kind === 'milestone' && <button type="button" className="secondary-button"
+          aria-label={`新增待辦：${item.title}`} disabled={disabled} onClick={() => onAddFollowup(item)}>新增待辦</button>}
+        <button type="button" className="secondary-button" aria-label={`編輯：${item.title}`} disabled={disabled} onClick={() => onEdit(item)}>編輯</button>
+      </div>
     </li>
   )
 }
@@ -83,6 +98,7 @@ function TrackerBoard() {
   const [project, setProject] = useState('all')
   const [kind, setKind] = useState('all')
   const [tab, setTab] = useState('pending')
+  const [milestoneId, setMilestoneId] = useState(null)
   const [editor, setEditor] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -98,15 +114,21 @@ function TrackerBoard() {
     return () => { current = false }
   }, [loadVersion])
 
-  const list = items.filter((item) => project === 'all' || item.project === project)
-  const tasks = list.filter((item) => item.kind !== 'milestone')
-  const milestones = list.filter((item) => item.kind === 'milestone')
-  const pendingCount = tasks.filter((item) => !item.done).length
-  const doneCount = tasks.length - pendingCount
-  const visible = tab === 'milestone'
-    ? milestones.sort((a, b) => b.item_date.localeCompare(a.item_date) || a.title.localeCompare(b.title, 'zh-TW'))
-    : tasks.filter((item) => item.done === (tab === 'done') && (kind === 'all' || kind === item.kind))
-      .sort((a, b) => (a.item_date || '9999').localeCompare(b.item_date || '9999') || a.title.localeCompare(b.title, 'zh-TW'))
+  const { milestones, progress } = indexTrackerFollowups(items)
+  const filters = { project, kind, milestoneId }
+  const pending = selectTrackerItems(items, { ...filters, tab: 'pending' })
+  const done = selectTrackerItems(items, { ...filters, tab: 'done' })
+  const records = selectTrackerItems(items, { ...filters, tab: 'milestone' })
+  const visible = (tab === 'milestone' ? records : tab === 'done' ? done : pending)
+    .sort((a, b) => (tab === 'milestone' ? b.item_date.localeCompare(a.item_date)
+      : (a.item_date || '9999').localeCompare(b.item_date || '9999')) || a.title.localeCompare(b.title, 'zh-TW'))
+
+  function showPendingFor(item) {
+    setProject('all')
+    setKind('all')
+    setMilestoneId(item.id)
+    setTab('pending')
+  }
 
   async function mutate(operation, success, onSuccess) {
     setBusy(true)
@@ -132,8 +154,14 @@ function TrackerBoard() {
     }
     void mutate(() => saveTrackerItem(editor.draft, editor.id), '已儲存。', (saved) => {
       setEditor(null)
-      if (project !== 'all') setProject(saved.project)
       setKind('all')
+      if (saved.milestone_id) {
+        setProject('all')
+        setMilestoneId(saved.milestone_id)
+      } else {
+        if (project !== 'all') setProject(saved.project)
+        setMilestoneId(null)
+      }
       setTab(saved.kind === 'milestone' ? 'milestone' : saved.done ? 'done' : 'pending')
     })
   }
@@ -157,23 +185,41 @@ function TrackerBoard() {
         <button type="button" className="primary-button" disabled={busy || Boolean(editor)} onClick={() => {
           const draft = createDraft(project)
           if (tab === 'milestone') draft.kind = 'milestone'
+          else if (milestones.has(milestoneId)) {
+            draft.project = milestones.get(milestoneId).project
+            draft.milestone_id = milestoneId
+          }
           setEditor({ id: null, draft })
         }}>新增項目</button>
       </div>
       {editor && <TrackerForm editor={editor} busy={busy} onSave={submit} onCancel={() => { setEditor(null); setError('') }}
+        sourceTitle={milestones.get(editor.draft.milestone_id)?.title}
         onChange={(field, value) => setEditor((previous) => ({ ...previous, draft: { ...previous.draft, [field]: value } }))} />}
       {error && <p className="tracker-error" role="alert">{error}</p>}
       <p className="tracker-notice" role="status">{notice}</p>
       <nav className="tracker-tabs" aria-label="追蹤清單">
         {[
-          ['pending', `待處理 ${pendingCount}`],
-          ['done', `已勾選 ${doneCount}`],
-          ['milestone', `建置紀錄 ${milestones.length}`],
-        ].map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setTab(key)}>{label}</button>)}
+          ['pending', `待處理 ${pending.length}`],
+          ['done', `已勾選 ${done.length}`],
+          ['milestone', `建置紀錄 ${records.length}`],
+        ].map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => {
+          if (key === 'milestone') setMilestoneId(null)
+          setTab(key)
+        }}>{label}</button>)}
       </nav>
-      {tab === 'milestone' && <p className="tracker-help">日期是可查證的里程碑，不一定是開工日；主分支合併不等於部署或學生實測通過。</p>}
+      {tab !== 'milestone' && milestones.has(milestoneId) && <div className="tracker-actions tracker-scope">
+        <span>只顯示「{milestones.get(milestoneId).title}」的關聯待辦</span>
+        <button type="button" className="secondary-button" onClick={() => setMilestoneId(null)}>顯示全部</button>
+      </div>}
+      {tab === 'milestone' && <p className="tracker-help">日期是可查證的里程碑。還要新增、修改或驗收的工作，請按該筆的「新增待辦」，讓它出現在「待處理」。</p>}
       {visible.length ? <ul className="tracker-list">{visible.map((item) => (
         <TrackerRow key={item.id} item={item} disabled={busy || Boolean(editor)}
+          sourceTitle={milestones.get(item.milestone_id)?.title}
+          counts={item.kind === 'milestone' ? progress.get(item.id) : null}
+          onViewPending={showPendingFor}
+          onAddFollowup={(row) => setEditor({
+            id: null, draft: { ...createDraft(row.project), milestone_id: row.id },
+          })}
           onEdit={(row) => setEditor({ id: row.id, draft: row })}
           onToggle={(row, done) => void mutate(() => setTrackerItemDone(row.id, done), done ? '已勾選完成。' : '已移回待處理。')} />
       ))}</ul> : <p className="tracker-help">目前沒有符合條件的項目。</p>}

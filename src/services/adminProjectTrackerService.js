@@ -1,11 +1,11 @@
 import { requireSupabase } from '../lib/supabase.js'
 
 const table = 'admin_project_tracker_items'
-const fields = 'id,project,kind,title,details,item_date,stage,done,evidence_url,created_at'
+const fields = 'id,project,kind,title,details,item_date,stage,done,evidence_url,created_at,milestone_id'
 
 export async function loadTrackerItems() {
   const client = requireSupabase()
-  const { error: seedError } = await client.rpc('seed_my_admin_project_tracker')
+  const { error: seedError } = await client.rpc('seed_my_admin_project_tracker_v2')
   if (seedError) throw seedError
   // Fetch all pages so older check marks do not disappear when the list grows.
   const items = []
@@ -16,6 +16,7 @@ export async function loadTrackerItems() {
     items.push(...data)
     if (data.length < 100) return items
   }
+  if (!id && draft.kind !== 'milestone' && draft.milestone_id) payload.milestone_id = draft.milestone_id
 }
 
 export async function saveTrackerItem(draft, id = null) {
