@@ -16,7 +16,6 @@ export async function loadTrackerItems() {
     items.push(...data)
     if (data.length < 100) return items
   }
-  if (!id && draft.kind !== 'milestone' && draft.milestone_id) payload.milestone_id = draft.milestone_id
 }
 
 export async function saveTrackerItem(draft, id = null) {
@@ -28,6 +27,7 @@ export async function saveTrackerItem(draft, id = null) {
     item_date: draft.item_date || null,
     stage: draft.kind === 'milestone' ? draft.stage : null,
   }
+  if (!id && draft.kind !== 'milestone' && draft.milestone_id) payload.milestone_id = draft.milestone_id
   const rows = requireSupabase().from(table)
   const operation = id ? rows.update(payload).eq('id', id) : rows.insert(payload)
   const { data, error } = await operation.select(fields).single()
