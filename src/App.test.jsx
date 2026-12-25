@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it } from 'vitest'
-import App from './App.jsx'
+import App, { StaffWelcome } from './App.jsx'
 import FocusTrainingHub from './components/FocusTrainingHub.jsx'
 
 const previousWindow = globalThis.window
@@ -17,6 +17,15 @@ function useUrl(url) {
 
 afterEach(() => {
   globalThis.window = previousWindow
+})
+
+describe('staff navigation', () => {
+  it('places the contact book return link beside the admin tracker link', () => {
+    const html = renderToStaticMarkup(<StaffWelcome displayName="管理者" adminPreview />)
+    expect(html).toContain('返回聯絡簿</a>')
+    expect(html).toContain('href="?admin=project-tracker"')
+    expect(renderToStaticMarkup(<StaffWelcome displayName="教師" />)).not.toContain('?admin=project-tracker')
+  })
 })
 
 describe('guest practice routes', () => {

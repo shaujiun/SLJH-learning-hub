@@ -25,7 +25,7 @@ describe('project tracker storage', () => {
     query.range.mockResolvedValueOnce({ data: Array.from({ length: 100 }, (_, id) => ({ id })) })
       .mockResolvedValueOnce({ data: [{ id: 100 }] })
     const rows = await loadTrackerItems()
-    expect(client.rpc).toHaveBeenCalledWith('seed_my_admin_project_tracker')
+    expect(client.rpc).toHaveBeenCalledWith('seed_my_admin_project_tracker_v2')
     expect(rows).toHaveLength(101)
     expect(query.range.mock.calls).toEqual([[0, 99], [100, 199]])
   })
@@ -57,5 +57,14 @@ describe('project tracker storage', () => {
     expect(query.neq).toHaveBeenCalledWith('kind', 'milestone')
     await expect(setTrackerItemDone('item', false)).rejects.toEqual({ message: 'not saved' })
     expect(query.update).toHaveBeenLastCalledWith({ done: false })
+  })
+
+  it('persists the source milestone on creation and leaves the stored relation alone on edit', async () => {
+    query.single.mockResolvedValue({ data: { id: 'item', milestone_id: 'history' } })
+    const draft = { project: 'learning', kind: 'add', title: '新增入門題', details: '', milestone_id: 'history' }
+    await saveTrackerItem(draft)
+    expect(query.insert).toHaveBeenCalledWith(expect.objectContaining({ milestone_id: 'history' }))
+    await saveTrackerItem(draft, 'item')
+    expect(query.update.mock.calls[0][0]).not.toHaveProperty('milestone_id')
   })
 })
