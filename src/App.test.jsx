@@ -20,6 +20,14 @@ afterEach(() => {
 })
 
 describe('guest practice routes', () => {
+  it('does not expose the project tracker route or entry to guests', () => {
+    useUrl('https://example.test/hub/?guest=1&admin=project-tracker')
+    const html = renderToStaticMarkup(<App />)
+    expect(html).toContain('不用註冊，選一項開始練習')
+    expect(html).not.toContain('系統建置與待辦')
+    expect(html).not.toContain('?admin=project-tracker')
+  })
+
   it('renders a no-registration landing page without loading a student dashboard', () => {
     useUrl('https://example.test/hub/?guest=1')
     const html = renderToStaticMarkup(<App />)
