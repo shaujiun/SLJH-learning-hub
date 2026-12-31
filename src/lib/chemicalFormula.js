@@ -113,6 +113,8 @@ export function polyatomicQuestionView(question, ions, random = Math.random) {
   if (mode === 'name-to-formula') {
     const options = pickAlternatives(ion, ions, 3, random)
     return {
+      heading: '由名稱找離子符號',
+      cardClue: '?',
       prompt: `「${ion.name}」的離子符號是？`,
       answer: ion.id,
       choices: options.map((option) => ({ value: option.id, label: displayIonFormula(option) })),
@@ -122,12 +124,15 @@ export function polyatomicQuestionView(question, ions, random = Math.random) {
   }
   if (mode === 'formula-to-name') {
     const options = pickAlternatives(ion, ions, 3, random)
+    const symbol = displayIonFormula(ion)
     return {
-      prompt: `離子符號「${displayIonFormula(ion)}」稱為什麼？`,
+      heading: '由離子符號找名稱',
+      cardClue: symbol,
+      prompt: `離子符號「${symbol}」稱為什麼？`,
       answer: ion.id,
       choices: options.map((option) => ({ value: option.id, label: option.name })),
-      hint: `觀察 ${ion.formula.replace(/\d/g, (digit) => toSubscript(digit))} 中有哪些元素。`,
-      explanation: `${displayIonFormula(ion)} 是${ion.name}，整個原子團要視為一個單位。`,
+      hint: `觀察 ${displayCompoundFormula(ion.formula)} 中有哪些元素。`,
+      explanation: `${symbol} 是${ion.name}，整個原子團要視為一個單位。`,
     }
   }
   const chargeOptions = pickAlternatives(
@@ -136,8 +141,11 @@ export function polyatomicQuestionView(question, ions, random = Math.random) {
     3,
     random,
   )
+  const formula = displayCompoundFormula(ion.formula)
   return {
-    prompt: `${ion.name}「${ion.formula.replace(/\d/g, (digit) => toSubscript(digit))}」帶多少電荷？`,
+    heading: '判斷根離子的電荷',
+    cardClue: formula,
+    prompt: `${ion.name}「${formula}」帶多少電荷？`,
     answer: String(ion.charge),
     choices: chargeOptions.map((value) => ({ value, label: `${Number(value) > 0 ? '+' : ''}${value}` })),
     hint: `${ion.name}是${ion.charge > 0 ? '正根離子' : '負根離子'}。`,
