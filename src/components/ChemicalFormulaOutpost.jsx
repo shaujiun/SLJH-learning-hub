@@ -373,7 +373,7 @@ function AdvancedIonClue({ compound, stepId }) {
   )
 }
 
-function PracticePanel({
+export function PracticePanel({
   mode,
   currentCase,
   currentStep,
@@ -411,16 +411,14 @@ function PracticePanel({
         <span className="chemical-step-badge">{mode === 'advanced' ? `${stepIndex + 1}／4` : mode === 'basic' ? `${stepIndex + 1}／2` : '根離子'}</span>
         <header>
           <p>{currentStep.title}</p>
-          <h1>{currentCase.title}</h1>
+          <h1>{mode === 'general' ? currentStep.heading : currentCase.title}</h1>
         </header>
 
         {mode === 'basic' && <BasicVisual element={currentCase.element} stepId={currentStep.id} resolved={resolved} />}
         {mode === 'general' && (
           <div className="chemical-root-card" aria-hidden="true">
             <span>ROOT ION</span>
-            <strong>{currentCase.questionMode === 'name-to-formula'
-              ? '?'
-              : currentCase.ion.formula.replace(/\d/g, (digit) => '₀₁₂₃₄₅₆₇₈₉'[Number(digit)])}</strong>
+            <strong>{currentStep.cardClue}</strong>
           </div>
         )}
         {mode === 'advanced' && (
@@ -539,8 +537,6 @@ function prepareRound(mode) {
       return {
         id: question.id,
         title: question.ion.name,
-        ion: question.ion,
-        questionMode: question.mode,
         steps: [{ id: question.mode, title: '根離子辨識', ...view }],
       }
     })
