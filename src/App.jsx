@@ -1,4 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import StudentLoginLinks from './components/StudentLoginLinks.jsx'
+import { contactBookUrl, studentLoginHref } from './lib/studentLogin.js'
 import {
   ArrowLeft,
   Atom,
@@ -74,8 +76,6 @@ const FactorClash = lazy(() => import('./components/FactorClash.jsx'))
 const YiziQianjinHub = lazy(() => import('./components/YiziQianjinHub.jsx'))
 const AdminProjectTracker = lazy(() => import('./components/AdminProjectTracker.jsx'))
 
-const contactBookUrl = import.meta.env.VITE_CONTACT_BOOK_URL?.trim()
-  || 'https://shaujiun.github.io/SLJH114-06OCB/'
 const englishVocabUrl = import.meta.env.VITE_ENGLISH_VOCAB_URL?.trim()
   || 'https://shaujiun.github.io/englishvocabking/'
 
@@ -109,10 +109,9 @@ function LoginRequired() {
           <Play aria-hidden="true" />
           訪客自由練習
         </a>
-        <a className="secondary-button" href={contactBookUrl}>
+        <StudentLoginLinks className="secondary-button" label="聯絡簿學生登入">
           <ArrowLeft aria-hidden="true" />
-          聯絡簿學生登入
-        </a>
+        </StudentLoginLinks>
       </div>
       <small className="guest-login-note">訪客成績不會寫入每日任務，也不會出現在教師進度報表。</small>
     </main>
@@ -124,7 +123,7 @@ function ReadingLoginRequired() {
     <div className="mascot-orb"><BookOpenCheck aria-hidden="true" /></div>
     <h1>英語閱讀需要學生登入</h1>
     <p>訪客不能查看文章或練習題。請先從線上聯絡簿登入學生帳號。</p>
-    <a className="primary-button" href={contactBookUrl}>前往學生登入</a>
+    <div className="button-row"><StudentLoginLinks className="primary-button" /></div>
   </main>
 }
 
@@ -133,7 +132,7 @@ function LearningMapLoginRequired() {
     <div className="mascot-orb"><Map aria-hidden="true" /></div>
     <h1>學習地圖需要學生登入</h1>
     <p>訪客不能查看教師分享的學習地圖。請先從線上聯絡簿登入學生帳號。</p>
-    <a className="primary-button" href={contactBookUrl}>前往學生登入</a>
+    <div className="button-row"><StudentLoginLinks className="primary-button" /></div>
   </main>
 }
 
@@ -529,7 +528,7 @@ function GuestPracticeHub({ requestedSubject = '' }) {
             <strong>訪客模式</strong>
             <span>不保存雲端進度</span>
           </div>
-          <a className="icon-button guest-login-button" href={contactBookUrl}>
+          <a className="icon-button guest-login-button" href={studentLoginHref('password')}>
             <GraduationCap aria-hidden="true" />
             <span>學生登入</span>
           </a>
@@ -566,7 +565,7 @@ function GuestPracticeHub({ requestedSubject = '' }) {
                 <p className="eyebrow">SUBJECTS</p>
                 <h2 id="guest-systems-title">選擇科目自由練習</h2>
               </div>
-              <a className="back-link" href={contactBookUrl}><ArrowLeft aria-hidden="true" />聯絡簿學生登入</a>
+              <div className="button-row"><StudentLoginLinks className="back-link" label="聯絡簿學生登入"><ArrowLeft aria-hidden="true" /></StudentLoginLinks></div>
             </div>
             <div className="system-grid">
               {guestLearningSystems.map((system) => <SystemCard key={system.id} system={system} guestMode />)}

@@ -12,8 +12,8 @@ import { EnglishReadingMindMap } from './EnglishReadingMindMap.jsx'
 import EnglishReadingQuestionSet from './EnglishReadingQuestionSet.jsx'
 import './englishReadingWorkshop.css'
 
-const contactBookUrl = import.meta.env.VITE_CONTACT_BOOK_URL?.trim()
-  || 'https://shaujiun.github.io/SLJH114-06OCB/'
+import StudentLoginLinks from './StudentLoginLinks.jsx'
+import { contactBookUrl } from '../lib/studentLogin.js'
 
 export default function EnglishReadingPractice() {
   const [state, setState] = useState({ loading: true, access: '', lessons: [], group: 'B', viewerRole: '', error: '' })
@@ -112,7 +112,7 @@ export default function EnglishReadingPractice() {
   }
 
   if (state.loading) return <main className="reading-workshop-gate"><BookOpenCheck aria-hidden="true" /><h1>英語閱讀</h1><p>正在確認學生身分與閱讀內容……</p></main>
-  if (state.access !== 'allowed') return <main className="reading-workshop-gate"><BookOpenCheck aria-hidden="true" /><h1>英語閱讀需要學生登入</h1><p>{state.access === 'login' ? '請先從線上聯絡簿登入學生帳號。' : state.access === 'denied' ? '這個帳號不是已核准的有效學生帳號。' : state.error}</p><a href={contactBookUrl}>前往學生登入</a></main>
+  if (state.access !== 'allowed') return <main className="reading-workshop-gate"><BookOpenCheck aria-hidden="true" /><h1>英語閱讀需要學生登入</h1><p>{state.access === 'login' ? '請先從線上聯絡簿登入學生帳號。' : state.access === 'denied' ? '這個帳號不是已核准的有效學生帳號。' : state.error}</p>{state.access === 'login' ? <div className="button-row"><StudentLoginLinks /></div> : <a href={contactBookUrl}>前往學生登入</a>}</main>
 
   return <main className="reading-workshop reading-student-page"><header className="reading-workshop-header"><a href="?subject=english"><ArrowLeft aria-hidden="true" />返回英語科</a><div><small>ENGLISH READING</small><h1>英語閱讀練習</h1><p>先找出支持答案的原文段落，再完成閱讀題。點選單字可以聽發音。</p></div></header>
     {!lesson ? <section className="reading-editor"><h2>目前沒有開放中的文章</h2><p>老師發布並設定開放日期後，文章才會出現在此處。</p></section> : <section className="reading-preview reading-student-article">

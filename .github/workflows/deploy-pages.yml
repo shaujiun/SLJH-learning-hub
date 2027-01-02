@@ -21,6 +21,7 @@ jobs:
       VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
       VITE_CONTACT_BOOK_URL: https://shaujiun.github.io/SLJH114-06OCB/
+      VITE_SCHOOL_GOOGLE_ENABLED: ${{ vars.VITE_SCHOOL_GOOGLE_ENABLED }}
       VITE_ENGLISH_VOCAB_URL: https://shaujiun.github.io/englishvocabking/
       VITE_ANIMAL_EQUATION_TUTORIAL_URL: ${{ vars.VITE_ANIMAL_EQUATION_TUTORIAL_URL }}
     steps:

@@ -13,10 +13,8 @@ import {
   subjectLabel,
 } from '../lib/learningMaps.js'
 import { loadLearningMaps, saveLearningMap } from '../services/learningMapService.js'
+import StudentLoginLinks from './StudentLoginLinks.jsx'
 import './learningMapLibrary.css'
-
-const contactBookUrl = import.meta.env.VITE_CONTACT_BOOK_URL?.trim()
-  || 'https://shaujiun.github.io/SLJH114-06OCB/'
 
 function AccessMessage({ access, error }) {
   const needsLogin = access === 'login'
@@ -24,7 +22,7 @@ function AccessMessage({ access, error }) {
     <FileImage aria-hidden="true" />
     <h1>{error ? '學習地圖暫時無法讀取' : needsLogin ? '學習地圖需要學生登入' : '這個帳號無法閱讀學習地圖'}</h1>
     <p>{error || (needsLogin ? '請先從線上聯絡簿登入學生帳號。' : '僅已核准、仍有效的學生帳號與管理者可使用。')}</p>
-    {needsLogin && <a href={contactBookUrl}>前往學生登入</a>}
+    {needsLogin && <div className="button-row"><StudentLoginLinks /></div>}
   </main>
 }
 
